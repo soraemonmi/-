@@ -5,3 +5,32 @@ body[data-theme="pink"]{--accent:#ff8cc9;--accent2:#7b9cff;--cyan:#ff8cc9;--pink
 @media(max-width:540px){.topbar{height:59px}.top-meta{font-size:9px}.hero{grid-template-columns:1fr;padding:25px 0 14px;min-height:160px}.hero-art{position:absolute;right:-22px;top:15px;opacity:.58;transform:scale(.65)}.hero-copy{position:relative;z-index:1}.hero h1{font-size:32px}.hero p{font-size:11px;max-width:75%}.hero-tags{gap:5px;margin-top:12px}.hero-tags span{font-size:8px;padding:5px 7px}.main-nav{gap:4px;justify-content:space-between}.nav-btn{padding:9px 7px;font-size:10px}.nav-btn span{margin-right:3px}.section-heading h2{font-size:20px}.panel{padding:13px;border-radius:14px}.select-grid{gap:10px}.game-panel{padding:11px}.game-topline{align-items:flex-end}.game-stats{gap:9px}.game-stats b{font-size:12px}.game-stats small{font-size:7px}.stage-wrap{height:52vh;min-height:280px;max-height:440px}.game-controls{gap:5px}.game-controls .btn{padding:9px 8px;font-size:9px}.practice-tools{gap:8px;font-size:9px}.practice-label{width:100%}.editor-fields{grid-template-columns:1fr 1fr}.record-summary{gap:6px}.record-summary>div{padding:10px}.record-summary b{font-size:19px}.record-summary small{font-size:7px}.record-row{grid-template-columns:35px 1fr auto;gap:7px;padding:9px 4px}.record-meta{display:none}.note-row{grid-template-columns:48px 1fr 44px 55px 25px;gap:4px;padding:7px 4px;font-size:9px}.key-hint .key-sub{display:block;margin:5px 0 0}.hero-art .hero-equalizer{bottom:-5px}footer{font-size:8px}}
 
 .theme-pick{display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--muted);font-size:9px;letter-spacing:.13em}.theme-pick .mini-field{width:82px}
+
+/* Stage update: translucent moving-video background and direct lane-line input */
+.stage-wrap{background:#071020;touch-action:pan-y;}
+.stage-video-layer{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 50% 20%,#25365c,#091122 75%)}
+.stage-video-layer video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.30;filter:saturate(.88) blur(1px);}
+.youtube-host{display:none;position:absolute;inset:0;width:100%;height:100%;opacity:.24;overflow:hidden;pointer-events:none;}
+.youtube-host.active{display:block;}
+.youtube-host #youtubeFrame,.youtube-host iframe{position:absolute;inset:0;width:100%!important;height:100%!important;border:0;}
+.youtube-host .yt-placeholder{display:none;}
+#gameCanvas{position:relative;z-index:2;touch-action:none;cursor:crosshair;}
+.stage-wrap:before{z-index:1;background:linear-gradient(90deg,#0e193080,#111b3240 20%,transparent 50%,#111b3240 80%,#0e193080);}
+.stage-side-label{z-index:3;pointer-events:none;}
+.stage-overlay{z-index:5;}
+.judgement{z-index:6;}
+.game-actions{display:flex;align-items:center;gap:12px;}
+.fullscreen-btn{white-space:nowrap;padding:9px 12px;font-size:10px;}
+.game-topline{gap:12px;}
+.field-help{display:block;color:var(--muted);font-size:9px;line-height:1.4;margin-top:4px;}
+#touchControls{display:none!important;}
+.hit-guide{display:none!important;}
+.key-hint{margin-top:10px;text-align:center;}
+.key-hint .key-sub{display:block;margin-top:5px;letter-spacing:0;color:#9aaccc;}
+.game-panel:fullscreen{width:100vw;height:100vh;height:100dvh;max-width:none;margin:0;border:0;border-radius:0;padding:clamp(8px,2vw,20px);overflow:hidden;background:#080f20;display:flex;flex-direction:column;gap:10px;}
+.game-panel:fullscreen .game-topline{flex:0 0 auto;}
+.game-panel:fullscreen .stage-wrap{height:auto;max-height:none;min-height:0;flex:1;border-radius:8px;}
+.game-panel:fullscreen .game-controls,.game-panel:fullscreen .practice-tools,.game-panel:fullscreen .key-hint{flex:0 0 auto;}
+.game-panel:fullscreen .stage-side-label{display:none;}
+.game-panel:fullscreen .judgement{font-size:clamp(22px,3vw,38px);}
+@media(max-width:600px){.game-actions{gap:6px;flex-direction:column;align-items:flex-end}.fullscreen-btn{padding:7px 9px;font-size:9px}.game-stats{gap:8px}.game-panel:fullscreen{gap:7px;padding:8px}.game-panel:fullscreen .game-topline{align-items:center}.game-panel:fullscreen .game-stats b{font-size:12px}.game-panel:fullscreen .practice-tools{gap:6px;font-size:9px}.game-panel:fullscreen .stage-wrap{flex:1;min-height:0}.game-panel:fullscreen .key-hint{margin-top:0;font-size:8px}}
