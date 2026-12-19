@@ -15,7 +15,10 @@ Open `http://localhost:10000`.
 
 - Local MP3/MP4 playback and client-side onset-based chart generation
 - YouTube player support with manually configured BPM and offset
-- 4–7 lanes, five difficulty presets, tap/hold/flick notes
+- 4–7 lanes, five more approachable difficulty presets, tap/hold/flick notes
+- Fullscreen play, direct taps on the judgement line, translucent MP4/YouTube video backdrop
+- 20ms onset analysis, adjustable judgement timing, one input consumes at most one note
+- Note-hit sound effects and full-length playback through the audio/video ending
 - Practice speed, section loop, pause and restart
 - Chart editor and JSON import/export
 - Four colour themes, local score history and online score boards
