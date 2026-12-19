@@ -44,13 +44,12 @@
               <input class="visually-hidden" id="musicFile" type="file" accept="audio/*,video/mp4,.mp3,.mp4">
               <div class="file-status" id="fileStatus">まだ曲が選択されていません</div>
               <audio id="audioPlayer" controls preload="metadata" hidden></audio>
-              <video id="videoPlayer" controls playsinline preload="metadata" hidden></video>
             </div>
             <div id="youtubeSource" class="source-content" hidden>
               <label class="field-label" for="youtubeUrl">YouTube URL</label>
               <div class="inline-field"><input id="youtubeUrl" class="field" placeholder="https://www.youtube.com/watch?v=…"><button class="btn primary" id="loadYoutube">読み込む</button></div>
               <div class="yt-note">公式プレーヤーで再生します。YouTubeの音声解析は行わないため、BPMと開始位置を設定して譜面を生成します。</div>
-              <div id="youtubeHost" class="youtube-host"><div class="yt-placeholder">YouTube PLAYER</div></div>
+              <div class="yt-note" id="ytNote">読み込んだ動画はゲーム画面の背景に薄く表示されます。</div>
             </div>
             <div class="track-info"><div class="track-cover" id="trackCover">♫</div><div class="track-copy"><strong id="trackTitle">曲が選択されていません</strong><span id="trackMeta">MP3 / MP4 または YouTube を追加</span></div><span id="chartBadge" class="badge">NO CHART</span></div>
           </article>
@@ -61,7 +60,8 @@
               <div class="field-wrap"><label for="difficulty">難易度</label><select id="difficulty" class="field"><option value="easy">EASY</option><option value="normal" selected>NORMAL</option><option value="hard">HARD</option><option value="expert">EXPERT</option><option value="master">MASTER</option></select></div>
               <div class="field-wrap"><label for="laneCount">レーン数</label><select id="laneCount" class="field"><option>4</option><option selected>5</option><option>6</option><option>7</option></select></div>
               <div class="field-wrap"><label for="bpm">BPM / テンポ</label><input id="bpm" class="field" type="number" min="40" max="260" value="120"></div>
-              <div class="field-wrap"><label for="offset">開始オフセット（秒）</label><input id="offset" class="field" type="number" min="-5" max="10" step="0.05" value="0.35"></div>
+              <div class="field-wrap"><label for="offset">譜面開始位置（秒）</label><input id="offset" class="field" type="number" min="-5" max="10" step="0.01" value="0"></div>
+              <div class="field-wrap"><label for="syncOffset">判定補正（ms）</label><input id="syncOffset" class="field" type="number" min="-250" max="250" step="5" value="0"><small class="field-help">＋は早め、−は遅めに判定</small></div>
             </div>
             <div class="settings-bottom"><div class="setting-check"><input type="checkbox" id="autoAnalyze" checked><label for="autoAnalyze">音源を自動解析して譜面生成</label></div><div class="inline-field"><label for="noteSpeed">ノーツ速度</label><input type="range" id="noteSpeed" min="1" max="4" value="2"><b id="speedValue">2.0x</b></div></div>
             <div class="button-row"><button class="btn primary grow" id="generateChart">✦ 譜面を生成</button><button class="btn secondary" id="openEditor">譜面を編集</button></div>
@@ -69,19 +69,22 @@
           </article>
         </div>
 
-        <section class="panel game-panel">
-          <div class="game-topline"><div><span class="eyebrow">02 / LIVE STAGE</span><h3>LIVE PLAY</h3><label class="theme-pick">SKIN <select id="themeSelect" class="mini-field"><option value="cyan">AQUA</option><option value="pink">PINK</option><option value="sunset">SUNSET</option><option value="mint">MINT</option></select></label></div><div class="game-stats"><div><small>SCORE</small><b id="scoreValue">0000000</b></div><div><small>COMBO</small><b id="comboValue">0</b></div><div><small>ACCURACY</small><b id="accuracyValue">100.00%</b></div></div></div>
+        <section class="panel game-panel" id="gamePanel">
+          <div class="game-topline"><div><span class="eyebrow">02 / LIVE STAGE</span><h3>LIVE PLAY</h3><label class="theme-pick">SKIN <select id="themeSelect" class="mini-field"><option value="cyan">AQUA</option><option value="pink">PINK</option><option value="sunset">SUNSET</option><option value="mint">MINT</option></select></label></div><div class="game-actions"><div class="game-stats"><div><small>SCORE</small><b id="scoreValue">0000000</b></div><div><small>COMBO</small><b id="comboValue">0</b></div><div><small>ACCURACY</small><b id="accuracyValue">100.00%</b></div></div><button class="btn secondary fullscreen-btn" id="fullscreenGame" type="button">⛶ 全画面</button></div></div>
           <div class="stage-wrap" id="stageWrap">
+            <div class="stage-video-layer" id="stageVideoLayer" aria-hidden="true">
+              <video id="videoPlayer" playsinline preload="metadata" hidden></video>
+              <div id="youtubeHost" class="youtube-host"><div class="yt-placeholder">VIDEO BACKGROUND</div></div>
+            </div>
             <div class="stage-side-label">BEAT DROP <span>LIVE</span></div>
-            <canvas id="gameCanvas" aria-label="音ゲーのプレイ画面"></canvas>
+            <canvas id="gameCanvas" aria-label="判定ラインをタップして遊ぶ音ゲー"></canvas>
             <div class="stage-overlay" id="stageOverlay"><div class="overlay-orbit">✦</div><strong id="overlayTitle">READY TO PLAY?</strong><p id="overlayText">曲と譜面を準備してスタート！</p><button class="btn primary start-button" id="startGame">▶ START</button></div>
             <div class="judgement" id="judgement">PERFECT</div>
           </div>
           <div class="hit-guide" id="hitGuide"></div>
           <div class="game-controls"><button class="btn secondary" id="pauseGame">Ⅱ PAUSE</button><button class="btn secondary" id="restartGame">↻ RESTART</button><div class="control-spacer"></div><label class="practice-loop"><input type="checkbox" id="loopPractice"> 区間ループ</label></div>
           <div class="practice-tools"><div class="practice-label">PRACTICE</div><label>開始 <input type="number" id="practiceStart" class="mini-field" value="0" min="0" step="0.5"> 秒</label><label>終了 <input type="number" id="practiceEnd" class="mini-field" value="0" min="0" step="0.5"> 秒</label><label>速度 <select id="playbackSpeed" class="mini-field"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="0.9">0.9x</option><option value="1" selected>1.0x</option><option value="1.1">1.1x</option></select></label></div>
-          <div class="touch-controls" id="touchControls" aria-label="タッチ操作"></div>
-          <div class="key-hint">KEYBOARD <span id="keyHint">D · F · J · K · L</span><span class="key-sub">スマホは下のボタンで操作</span></div>
+          <div class="key-hint">TAP THE LINE <span id="keyHint">判定ラインを直接タップ</span><span class="key-sub">PCは D · F · J · K · L · ; · A でも操作できます</span></div>
         </section>
       </section>
 
@@ -118,7 +121,7 @@
     <footer><span class="brand-mini">BEAT<span>DROP</span></span><span>Make your own rhythm.</span><button id="footerHelp">使い方</button></footer>
   </div>
 
-  <dialog id="helpDialog"><div class="dialog-head"><h2>BEAT DROP の使い方</h2><button class="icon-btn" id="closeHelp">×</button></div><ol><li>MP3 / MP4 またはYouTubeリンクを読み込みます。</li><li>難易度・レーン数・BPMを設定して「譜面を生成」。音源ファイルでは自動解析を試みます。</li><li>STARTを押してプレイ。PCはD・F・J・K・L・;・A、スマホはレーンボタンで操作。</li><li>譜面エディターでノーツを追加・削除し、JSONで保存や共有ができます。</li><li>オンラインで名前を設定すると、同じ譜面のランキング・ゴースト対戦に参加できます。</li></ol><p class="dialog-note">YouTubeは公式埋め込みプレーヤーを使用します。YouTubeの音声は自動解析できないため、BPMを設定してください。音源ファイルは端末から外部サーバーへ送信されません。</p><button class="btn primary" id="gotIt">OK</button></dialog>
+  <dialog id="helpDialog"><div class="dialog-head"><h2>BEAT DROP の使い方</h2><button class="icon-btn" id="closeHelp">×</button></div><ol><li>MP3 / MP4 またはYouTubeリンクを読み込みます。MP4・YouTubeの映像は譜面の後ろに薄く表示されます。</li><li>難易度・レーン数・BPMを設定して「譜面を生成」。音源ファイルでは自動解析を試みます。</li><li>STARTを押してプレイ。スマホ・タブレットは画面下の判定ラインを直接タップ。PCはD・F・J・K・L・;・Aでも操作できます。</li><li>譜面エディターでノーツを追加・削除し、JSONで保存や共有ができます。</li><li>オンラインで名前を設定すると、同じ譜面のランキング・ゴースト対戦に参加できます。</li></ol><p class="dialog-note">YouTubeは公式埋め込みプレーヤーを使用します。YouTubeの音声は自動解析できないため、BPMを設定してください。音源ファイルは端末から外部サーバーへ送信されません。</p><button class="btn primary" id="gotIt">OK</button></dialog>
   <div class="toast" id="toast" role="status"></div>
 </body>
 </html>
