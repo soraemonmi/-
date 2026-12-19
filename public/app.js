@@ -3,13 +3,13 @@
   const $ = id => document.getElementById(id);
   const KEY = 'beatdrop-v1';
   const KEYS = ['D', 'F', 'J', 'K', 'L', ';', 'A'];
-  const DIFF = { easy: { step: 1, density: 0.48, threshold: 0.16 }, normal: { step: 0.5, density: 0.68, threshold: 0.10 }, hard: { step: 0.5, density: 0.9, threshold: 0.075 }, expert: { step: 0.25, density: 1, threshold: 0.055 }, master: { step: 0.25, density: 1, threshold: 0.045 } };
+  const DIFF = { easy: { step: 2, density: 0.62, threshold: 0.65, minGap: 0.62 }, normal: { step: 1, density: 0.76, threshold: 0.40, minGap: 0.38 }, hard: { step: 0.75, density: 0.76, threshold: 0.31, minGap: 0.31 }, expert: { step: 0.5, density: 0.72, threshold: 0.24, minGap: 0.24 }, master: { step: 0.5, density: 0.60, threshold: 0.27, minGap: 0.27 } };
   const state = {
     source: 'file', mediaType: '', file: null, objectUrl: '', title: '', trackId: '', youtubeId: '', yt: null, mediaDuration: 0,
-    chart: [], laneCount: 5, difficulty: 'normal', bpm: 120, offset: 0.35, ready: false,
+    chart: [], laneCount: 5, difficulty: 'normal', bpm: 120, offset: 0, syncOffset: 0, ready: false,
     running: false, paused: false, startTime: 0, score: 0, combo: 0, maxCombo: 0, perfect: 0, great: 0, good: 0, miss: 0,
     judged: 0, noteQueue: [], activeHolds: [], heldKeys: new Set(), raf: 0, lastGhostAt: 0, lastFrame: 0,
-    theme: 'cyan', name: 'Player', ghosts: new Map(), loop: false, sectionStart: 0, sectionEnd: 30, audioCtx: null
+    theme: 'cyan', name: 'Player', ghosts: new Map(), loop: false, sectionStart: 0, sectionEnd: 30, audioCtx: null, pointerLanes: new Map(), ytClock: { time: 0, at: 0, playing: false, ready: false, rate: 1 }
   };
   let socket = null;
   let toastTimer = 0;
@@ -25,7 +25,7 @@
   function safeText(value) { return String(value || '').replace(/[<>\u0000-\u001f]/g, '').slice(0, 80); }
   function getRecords() { try { return JSON.parse(localStorage.getItem(KEY + '-records') || '[]'); } catch { return []; } }
   function setRecords(rows) { localStorage.setItem(KEY + '-records', JSON.stringify(rows.slice(0, 50))); }
-  function savePrefs() { localStorage.setItem(KEY + '-prefs', JSON.stringify({ name: state.name, theme: state.theme })); }
+  function savePrefs() { localStorage.setItem(KEY + '-prefs', JSON.stringify({ name: state.name, theme: state.theme, syncOffset: state.syncOffset })); }
   function setName(name) { state.name = safeText(name).trim().slice(0, 20) || 'Player'; $('playerName').value = state.name; savePrefs(); if (socket && socket.connected) socket.emit('register', { name: state.name }); }
   function view(name) {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
@@ -38,7 +38,7 @@
     $('fileSource').hidden = name !== 'file'; $('youtubeSource').hidden = name !== 'youtube';
   }
   function readPrefs() {
-    try { const p = JSON.parse(localStorage.getItem(KEY + '-prefs') || '{}'); if (p.name) setName(p.name); if (p.theme) setTheme(p.theme); else setTheme('cyan'); } catch { /* ignore */ }
+    try { const p = JSON.parse(localStorage.getItem(KEY + '-prefs') || '{}'); if (p.name) setName(p.name); if (p.theme) setTheme(p.theme); else setTheme('cyan'); if (Number.isFinite(Number(p.syncOffset))) { state.syncOffset = Math.max(-0.25, Math.min(0.25, Number(p.syncOffset))); if ($('syncOffset')) $('syncOffset').value = String(Math.round(state.syncOffset * 1000)); } } catch { /* ignore */ }
   }
   function setTheme(theme) {
     state.theme = ['cyan', 'pink', 'sunset', 'mint'].includes(theme) ? theme : 'cyan';
@@ -52,24 +52,32 @@
     return Number(el && el.duration) || state.mediaDuration || 0;
   }
   function currentTime() {
-    if (state.mediaType === 'youtube' && state.yt && state.yt.getCurrentTime) return state.yt.getCurrentTime() || 0;
+    if (state.mediaType === 'youtube' && state.yt && state.yt.getCurrentTime) {
+      const reported = Number(state.yt.getCurrentTime()) || 0, now = performance.now(), clock = state.ytClock;
+      if (!clock.ready) { clock.time = reported; clock.at = now; clock.ready = true; return reported; }
+      const predicted = clock.time + (clock.playing ? (now - clock.at) / 1000 * clock.rate : 0);
+      if (Math.abs(reported - predicted) > 0.38 || reported + 0.08 < clock.time) clock.time = reported;
+      else clock.time = predicted + Math.max(-0.04, Math.min(0.04, reported - predicted)) * 0.12;
+      clock.at = now;
+      return clock.time;
+    }
     const el = state.mediaType === 'video' ? $('videoPlayer') : $('audioPlayer');
     return Number(el && el.currentTime) || 0;
   }
   function activeMedia() { return state.mediaType === 'video' ? $('videoPlayer') : $('audioPlayer'); }
   function pauseMedia() {
-    if (state.mediaType === 'youtube' && state.yt && state.yt.pauseVideo) state.yt.pauseVideo();
+    if (state.mediaType === 'youtube' && state.yt && state.yt.pauseVideo) { state.ytClock.time = currentTime(); state.ytClock.at = performance.now(); state.ytClock.playing = false; state.yt.pauseVideo(); }
     else { const m = activeMedia(); if (m) m.pause(); }
   }
   async function playMedia() {
-    if (state.mediaType === 'youtube' && state.yt && state.yt.playVideo) { state.yt.playVideo(); return; }
+    if (state.mediaType === 'youtube' && state.yt && state.yt.playVideo) { state.ytClock.time = currentTime(); state.ytClock.at = performance.now(); state.ytClock.rate = Number($('playbackSpeed').value) || 1; state.ytClock.playing = true; state.yt.playVideo(); return; }
     const m = activeMedia(); if (!m) return;
     m.playbackRate = Number($('playbackSpeed').value) || 1;
     try { await m.play(); } catch (e) { toast('再生できません。画面をタップして再度スタートしてください。'); }
   }
   function setMediaTime(time) {
     const t = Math.max(0, Number(time) || 0);
-    if (state.mediaType === 'youtube' && state.yt && state.yt.seekTo) state.yt.seekTo(t, true);
+    if (state.mediaType === 'youtube' && state.yt && state.yt.seekTo) { state.ytClock.time = t; state.ytClock.at = performance.now(); state.ytClock.ready = true; state.yt.seekTo(t, true); }
     else { const m = activeMedia(); if (m && Number.isFinite(m.duration)) m.currentTime = Math.min(t, Math.max(0, m.duration - 0.05)); }
   }
   function songLabel() { return state.title || 'Untitled'; }
@@ -90,11 +98,7 @@
   }
   function updateLaneControls() {
     const n = state.laneCount;
-    $('touchControls').style.setProperty('--lanes', n);
-    $('touchControls').innerHTML = Array.from({ length: n }, (_, i) => `<button class="touch-key" data-lane="${i}" type="button">${KEYS[i]}</button>`).join('');
-    $('hitGuide').style.marginLeft = `${Math.max(0, (100 - n * 13) / 2)}%`;
-    $('hitGuide').style.marginRight = `${Math.max(0, (100 - n * 13) / 2)}%`;
-    $('keyHint').textContent = KEYS.slice(0, n).join(' · ');
+    $('keyHint').textContent = '判定ラインの好きなレーンをタップ';
     $('editLane').innerHTML = Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
     drawEditor();
   }
@@ -103,12 +107,16 @@
   function makeBeatChart(durationSec, seedText) {
     const conf = DIFF[state.difficulty]; const period = 60 / Math.max(40, Math.min(260, state.bpm)) * conf.step;
     const rand = seeded(stableSeed(seedText)); const notes = []; const maxTime = Math.max(20, durationSec || 180);
-    let i = 0;
-    for (let t = Math.max(0.08, state.offset); t < maxTime - 0.2 && notes.length < 1800; t += period, i++) {
-      if (rand() > conf.density) continue;
+    let i = 0, lastTime = -10, lastLane = -1;
+    for (let t = Math.max(0, state.offset); t < maxTime - 0.2 && notes.length < 1800; t += period, i++) {
+      if (t - lastTime < conf.minGap || rand() > conf.density) continue;
+      let lane = Math.floor(rand() * state.laneCount);
+      if (state.laneCount > 1 && lane === lastLane && rand() < 0.72) lane = (lane + 1 + Math.floor(rand() * (state.laneCount - 1))) % state.laneCount;
       let type = 'tap';
-      if (['expert', 'master'].includes(state.difficulty) && rand() > 0.82) type = rand() > 0.5 ? 'hold' : 'flick';
-      notes.push({ id: `n${i}-${Math.round(t * 1000)}`, time: Number(t.toFixed(3)), lane: Math.floor(rand() * state.laneCount), type, duration: type === 'hold' ? Number((0.45 + rand() * 0.8).toFixed(2)) : 0.0 });
+      const specialChance = state.difficulty === 'master' ? 0.055 : state.difficulty === 'expert' ? 0.06 : 0.02;
+      if (rand() < specialChance) type = rand() > 0.55 ? 'hold' : 'flick';
+      notes.push({ id: `n${i}-${Math.round(t * 1000)}`, time: Number(t.toFixed(3)), lane, type, duration: type === 'hold' ? Number((0.55 + rand() * 0.55).toFixed(2)) : 0.0 });
+      lastTime = t; lastLane = lane;
     }
     return notes;
   }
@@ -121,7 +129,7 @@
       const audio = await audioCtx.decodeAudioData(buffer.slice(0));
       const samples = audio.getChannelData(0);
       const sampleRate = audio.sampleRate;
-      const win = Math.max(256, Math.floor(sampleRate * 0.045));
+      const win = Math.max(256, Math.floor(sampleRate * 0.02));
       const energies = [];
       for (let p = 0; p < samples.length; p += win) {
         let sum = 0; const end = Math.min(samples.length, p + win);
@@ -133,31 +141,31 @@
       const median = sorted[Math.floor(sorted.length * 0.55)] || 0;
       const peak = Math.max(...flux.slice(0, 20000), 0);
       const threshold = Math.max(median * 1.22, peak * 0.085, 0.003);
-      const minGap = Math.round(0.14 / 0.045);
+      const minGap = Math.max(2, Math.round(0.12 / (win / sampleRate)));
       const hits = [];
       let last = -minGap;
       for (let i = 2; i < flux.length - 2; i++) {
         const v = flux[i];
-        if (v > threshold && v >= flux[i - 1] && v >= flux[i + 1] && i - last >= minGap) { hits.push(i * win / sampleRate); last = i; }
+        if (v > threshold && v >= flux[i - 1] && v >= flux[i + 1] && i - last >= minGap) { hits.push((i + 0.5) * win / sampleRate); last = i; }
       }
       state.mediaDuration = audio.duration; return { hits, duration: audio.duration };
     } catch (err) { console.warn('Audio analysis fallback:', err && err.message); return null; }
   }
   function chartFromHits(hits, seedText) {
     const conf = DIFF[state.difficulty]; const rand = seeded(stableSeed(seedText)); const notes = [];
-    const stride = state.difficulty === 'easy' ? 2 : state.difficulty === 'normal' ? 1.35 : 1;
-    let lastTime = -1;
+    let lastTime = -10, lastLane = -1;
     hits.forEach((raw, idx) => {
       if (rand() > conf.density) return;
-      const time = Number((raw + state.offset + 0.08).toFixed(3));
-      if (time < 0.12 || time - lastTime < conf.threshold) return;
+      const time = Number((raw + state.offset).toFixed(3));
+      if (time < 0.08 || time - lastTime < conf.minGap) return;
+      let lane = Math.floor(rand() * state.laneCount);
+      if (state.laneCount > 1 && lane === lastLane && rand() < 0.7) lane = (lane + 1) % state.laneCount;
       let type = 'tap';
-      if (['expert', 'master'].includes(state.difficulty) && rand() > 0.85) type = rand() > 0.5 ? 'flick' : 'hold';
-      notes.push({ id: `a${idx}-${Math.round(time * 1000)}`, time, lane: Math.floor(rand() * state.laneCount), type, duration: type === 'hold' ? Number((0.45 + rand() * 0.7).toFixed(2)) : 0 });
-      lastTime = time;
+      const specialChance = state.difficulty === 'master' ? 0.055 : state.difficulty === 'expert' ? 0.06 : 0.02;
+      if (rand() < specialChance) type = rand() > 0.55 ? 'flick' : 'hold';
+      notes.push({ id: `a${idx}-${Math.round(time * 1000)}`, time, lane, type, duration: type === 'hold' ? Number((0.55 + rand() * 0.55).toFixed(2)) : 0 });
+      lastTime = time; lastLane = lane;
     });
-    if (state.difficulty === 'easy') return notes.filter((_, i) => i % 2 === 0);
-    if (state.difficulty === 'normal') return notes.filter((_, i) => i % 3 !== 1);
     return notes;
   }
   async function generateChart() {
@@ -194,7 +202,7 @@
     if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
     state.objectUrl = URL.createObjectURL(file);
     const audio = $('audioPlayer'); const video = $('videoPlayer');
-    audio.pause(); video.pause(); audio.removeAttribute('src'); video.removeAttribute('src'); audio.hidden = isVideo; video.hidden = !isVideo;
+    audio.pause(); video.pause(); $('youtubeHost').classList.remove('active'); audio.removeAttribute('src'); video.removeAttribute('src'); audio.hidden = isVideo; video.hidden = !isVideo;
     const target = isVideo ? video : audio; target.src = state.objectUrl; target.load();
     target.addEventListener('loadedmetadata', () => { if (state.file === file && Number.isFinite(target.duration)) { state.mediaDuration = target.duration; state.sectionEnd = target.duration; $('practiceEnd').value = target.duration.toFixed(1); } }, { once: true });
     $('fileStatus').textContent = `${file.name} を読み込みました。譜面を生成してください。`;
@@ -216,20 +224,24 @@
   function loadYoutube() {
     const id = parseYoutubeId($('youtubeUrl').value.trim());
     if (!id || !/^[a-zA-Z0-9_-]{11}$/.test(id)) { toast('YouTube URLを確認してください'); return; }
-    state.file = null; state.mediaType = 'youtube'; state.youtubeId = id; state.trackId = `yt-${id}`; state.title = `YouTube · ${id}`; state.ready = false; state.chart = [];
+    state.file = null; state.mediaType = 'youtube'; state.youtubeId = id; state.trackId = `yt-${id}`; state.title = `YouTube · ${id}`; state.ready = false; state.chart = []; state.yt = null; state.ytClock.ready = false; state.ytClock.playing = false;
     $('audioPlayer').pause(); $('videoPlayer').pause(); $('youtubeHost').classList.add('active'); setSource('youtube'); updateTrackInfo();
     if (window.YT && window.YT.Player) createYoutubePlayer(id);
     else if (!document.querySelector('script[data-youtube-api]')) {
       const script = document.createElement('script'); script.src = 'https://www.youtube.com/iframe_api'; script.dataset.youtubeApi = '1'; document.head.appendChild(script);
       window.onYouTubeIframeAPIReady = () => createYoutubePlayer(id);
     }
-    state.bpm = Number($('bpm').value) || 120; state.offset = Number($('offset').value) || 0.35;
+    state.bpm = Number($('bpm').value) || 120; state.offset = Number($('offset').value) || 0;
     generateChart();
   }
   function createYoutubePlayer(id) {
     if (!window.YT || !window.YT.Player) return;
-    const host = $('youtubeHost'); host.innerHTML = '<div id="youtubeFrame"></div>';
-    state.yt = new YT.Player('youtubeFrame', { width: '100%', height: '100%', videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 }, events: { onReady: () => { if (state.mediaType === 'youtube') updateTrackInfo(); }, onError: () => toast('この動画は埋め込み再生できません') } });
+    const host = $('youtubeHost'); host.innerHTML = '<div id="youtubeFrame"></div>'; host.classList.add('active');
+    state.yt = new YT.Player('youtubeFrame', { width: '100%', height: '100%', videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1, controls: 0, disablekb: 1, fs: 0 }, events: {
+      onReady: () => { if (state.mediaType === 'youtube') updateTrackInfo(); },
+      onStateChange: e => { if (e.data === YT.PlayerState.PLAYING) { state.ytClock.time = state.yt.getCurrentTime() || 0; state.ytClock.at = performance.now(); state.ytClock.rate = Number($('playbackSpeed').value) || 1; state.ytClock.playing = true; state.ytClock.ready = true; } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) { state.ytClock.time = state.yt.getCurrentTime() || state.ytClock.time; state.ytClock.at = performance.now(); state.ytClock.playing = false; } if (e.data === YT.PlayerState.ENDED && state.running && !state.loop) finishGame(); },
+      onError: () => toast('この動画は埋め込み再生できません')
+    } });
   }
   function hitY() { return canvas.height * 0.82; }
   function fitCanvas() {
@@ -264,12 +276,12 @@
     if (!ctx || !canvas.width) return;
     const w = canvas.width, h = canvas.height, hy = hitY();
     ctx.clearRect(0, 0, w, h);
-    const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#121e38'); bg.addColorStop(1, '#080f20'); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(7, 13, 29, 0.24)'; ctx.fillRect(0, 0, w, h);
     const total = w * .72, left = (w - total) / 2, lw = total / state.laneCount;
     for (let i = 0; i < state.laneCount; i++) {
-      const x = left + lw * i; ctx.fillStyle = i % 2 ? '#182a46aa' : '#1e3352aa'; ctx.fillRect(x + 1, 0, lw - 2, h);
-      ctx.strokeStyle = '#8beaff20'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-      ctx.fillStyle = colorForLane(i) + '55'; ctx.fillRect(x + 4, hy - 2, lw - 8, 4);
+      const x = left + lw * i; ctx.fillStyle = i % 2 ? 'rgba(24,42,70,0.38)' : 'rgba(30,51,82,0.42)'; ctx.fillRect(x + 1, 0, lw - 2, h);
+      ctx.strokeStyle = 'rgba(139,234,255,0.28)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      ctx.fillStyle = colorForLane(i) + '88'; ctx.fillRect(x + 4, hy - 2, lw - 8, 4);
       ctx.fillStyle = '#b6c8e5'; ctx.font = `${Math.max(9, lw * .22)}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(KEYS[i], x + lw / 2, h - 10);
     }
     ctx.strokeStyle = '#b3f7ff'; ctx.shadowBlur = 15; ctx.shadowColor = '#69e9ff'; ctx.lineWidth = Math.max(3, h * .008); ctx.beginPath(); ctx.moveTo(left, hy); ctx.lineTo(left + total, hy); ctx.stroke(); ctx.shadowBlur = 0;
@@ -282,8 +294,10 @@
   function initGame() {
     state.score = 0; state.combo = 0; state.maxCombo = 0; state.perfect = 0; state.great = 0; state.good = 0; state.miss = 0; state.judged = 0;
     state.noteQueue = state.chart.map(n => ({ ...n, done: false, holding: false })); state.activeHolds = []; state.heldKeys.clear();
-    const start = Math.max(0, Number($('practiceStart').value) || 0); state.sectionStart = start; const requestedEnd = Number($('practiceEnd').value); state.sectionEnd = Math.max(start + 1, requestedEnd > start ? requestedEnd : (duration() || (state.chart[state.chart.length - 1]?.time || 30) + 3));
-    state.noteQueue = state.noteQueue.filter(n => n.time >= start - .5 && n.time <= state.sectionEnd + .5);
+    const requestedStart = Math.max(0, Number($('practiceStart').value) || 0), requestedEnd = Number($('practiceEnd').value);
+    state.sectionStart = state.loop ? requestedStart : 0;
+    state.sectionEnd = state.loop ? Math.max(state.sectionStart + 1, requestedEnd > state.sectionStart ? requestedEnd : (duration() || (state.chart[state.chart.length - 1]?.time || 30) + 3)) : (duration() || (state.chart[state.chart.length - 1]?.time || 30) + 3);
+    state.noteQueue = state.noteQueue.filter(n => n.time >= state.sectionStart - .5 && n.time <= state.sectionEnd + .5);
     updateScore();
   }
   function updateScore() {
@@ -302,6 +316,18 @@
       osc.connect(gain); gain.connect(c.destination); osc.start(); osc.stop(c.currentTime + durationMs / 1000);
     } catch { /* sound is optional */ }
   }
+  function playHitSound(lane, grade) {
+    try {
+      if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const c = state.audioCtx; if (c.state === 'suspended') c.resume();
+      const start = c.currentTime, osc = c.createOscillator(), gain = c.createGain();
+      osc.type = 'triangle'; osc.frequency.setValueAtTime(540 + lane * 72, start);
+      osc.frequency.exponentialRampToValueAtTime(grade === 'PERFECT' ? 980 : 720, start + 0.045);
+      gain.gain.setValueAtTime(0.0001, start); gain.gain.linearRampToValueAtTime(0.075, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.105);
+      osc.connect(gain); gain.connect(c.destination); osc.start(start); osc.stop(start + 0.11);
+    } catch { /* sound is optional */ }
+  }
   function judgeNote(note, delta) {
     const abs = Math.abs(delta); let label, points, color;
     if (abs <= .055) { label = 'PERFECT'; points = 1000; color = '#ffe17c'; state.perfect++; }
@@ -309,22 +335,45 @@
     else if (abs <= .18) { label = 'GOOD'; points = 400; color = '#9eeab8'; state.good++; }
     else { return false; }
     state.judged++; state.combo++; state.maxCombo = Math.max(state.maxCombo, state.combo); state.score += points + Math.min(state.combo, 1000);
-    showJudge(label, color); sound(label === 'PERFECT' ? 900 : label === 'GREAT' ? 650 : 430, 55, .025);
+    showJudge(label, color); playHitSound(note.lane, label);
     if (note.type === 'hold') state.activeHolds.push({ lane: note.lane, end: note.time + (note.duration || .7), start: note.time, name: KEYS[note.lane], broken: false });
     updateScore(); return true;
   }
   function missNote(note) {
     note.done = true; state.miss++; state.judged++; state.combo = 0; showJudge('MISS', '#ff86b6'); updateScore();
   }
+  function judgeClock() { return currentTime() + state.syncOffset; }
   function hitLane(lane) {
-    if (!state.running) return;
-    const t = currentTime(); let best = null, distance = Infinity;
+    if (!state.running) return false;
+    const t = judgeClock(); let best = null, distance = Infinity;
     for (const note of state.noteQueue) {
       if (note.done || note.lane !== lane) continue;
-      const d = note.time - t; if (Math.abs(d) < distance) { distance = Math.abs(d); best = note; }
+      const d = note.time - t, abs = Math.abs(d);
+      if (abs < distance) { distance = abs; best = note; }
     }
-    if (!best || distance > .18) { sound(190, 35, .012); return; }
-    best.done = true; judgeNote(best, t - best.time);
+    if (!best || distance > 0.18) { sound(190, 35, .012); return false; }
+    best.done = true;
+    judgeNote(best, t - best.time);
+    return true;
+  }
+  function stagePointerDown(event) {
+    if (!state.running || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const rect = canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return;
+    const x = (event.clientX - rect.left) * (canvas.width / rect.width);
+    const y = (event.clientY - rect.top) * (canvas.height / rect.height);
+    const lineY = hitY(), tolerance = Math.max(30 * (canvas.height / rect.height), canvas.height * 0.055);
+    if (Math.abs(y - lineY) > tolerance) return;
+    const total = canvas.width * 0.72, left = (canvas.width - total) / 2;
+    if (x < left || x >= left + total) return;
+    const lane = Math.min(state.laneCount - 1, Math.floor((x - left) / (total / state.laneCount)));
+    if ([...state.pointerLanes.values()].includes(lane)) return;
+    event.preventDefault(); state.pointerLanes.set(event.pointerId, lane);
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* unsupported */ }
+    state.heldKeys.add(lane); hitLane(lane);
+  }
+  function stagePointerUp(event) {
+    const lane = state.pointerLanes.get(event.pointerId); if (lane === undefined) return;
+    state.pointerLanes.delete(event.pointerId); keyUp(KEYS[lane]);
   }
   function keyDown(key) {
     const normalized = key.toUpperCase(); const lane = KEYS.findIndex(k => k.toUpperCase() === normalized);
@@ -335,7 +384,7 @@
   function keyUp(key) {
     const normalized = key.toUpperCase(); const lane = KEYS.findIndex(k => k.toUpperCase() === normalized); if (lane < 0) return;
     state.heldKeys.delete(lane); const button = document.querySelector(`.touch-key[data-lane="${lane}"]`); if (button) button.classList.remove('pressed');
-    const t = currentTime();
+    const t = judgeClock();
     for (const hold of state.activeHolds.filter(h => h.lane === lane && !h.broken)) {
       hold.broken = true;
       if (t >= hold.end - .14) { state.score += 500; showJudge('HOLD +', '#c7a0ff'); sound(1040, 70, .025); }
@@ -345,7 +394,7 @@
   }
   function finishGame() {
     if (!state.running && !state.paused) return;
-    state.running = false; state.paused = false; cancelAnimationFrame(state.raf); pauseMedia();
+    state.running = false; state.paused = false; cancelAnimationFrame(state.raf); pauseMedia(); state.pointerLanes.clear(); state.heldKeys.clear();
     const accuracy = state.judged ? (state.perfect + state.great * .8 + state.good * .5) / state.judged * 100 : 0;
     const result = { title: songLabel(), score: state.score, accuracy, combo: state.maxCombo, difficulty: state.difficulty, lanes: state.laneCount, date: new Date().toISOString() };
     const rows = getRecords(); rows.unshift(result); setRecords(rows);
@@ -359,7 +408,10 @@
     if (!state.running) return;
     const t = currentTime();
     if (state.loop && t >= state.sectionEnd - .08) {
-      setMediaTime(state.sectionStart); state.noteQueue = state.chart.filter(n => n.time >= state.sectionStart - .5 && n.time <= state.sectionEnd + .5).map(n => ({ ...n, done: false })); state.activeHolds = [];
+      setMediaTime(state.sectionStart);
+      state.noteQueue = state.chart.filter(n => n.time >= state.sectionStart - .5 && n.time <= state.sectionEnd + .5).map(n => ({ ...n, done: false, holding: false }));
+      state.activeHolds = []; state.heldKeys.clear(); state.pointerLanes.clear();
+      state.raf = requestAnimationFrame(gameFrame); return;
     }
     for (const note of state.noteQueue) { if (!note.done && t - note.time > .19) missNote(note); }
     state.activeHolds = state.activeHolds.filter(h => t <= h.end + .2 && !h.broken);
@@ -368,17 +420,17 @@
     if (socket && socket.connected && ts - state.lastGhostAt > 850) {
       state.lastGhostAt = ts; socket.emit('ghost-update', { trackKey: trackKey(), name: state.name, score: state.score, combo: state.combo, time: t, state: 'playing' });
     }
-    const remaining = state.noteQueue.some(n => !n.done);
-    const end = state.sectionEnd || duration() || (state.chart[state.chart.length - 1]?.time || 0) + 2;
-    if (!remaining && t > end - .1) { finishGame(); return; }
-    if (state.mediaType !== 'youtube' && activeMedia() && activeMedia().ended) { finishGame(); return; }
+    const mediaDuration = duration();
+    if (!state.loop && mediaDuration > 0 && t >= mediaDuration - 0.06) { finishGame(); return; }
+    if (!mediaDuration && state.mediaType !== 'youtube' && t > (state.chart[state.chart.length - 1]?.time || 0) + 3) { finishGame(); return; }
     state.raf = requestAnimationFrame(gameFrame);
   }
   async function startGame() {
     if (!state.ready || !state.chart.length) { toast('先に曲を追加して譜面を生成してください'); return; }
+    if (!state.running && !document.fullscreenElement && $('gamePanel').requestFullscreen) { try { const request = $('gamePanel').requestFullscreen(); if (request && request.catch) request.catch(() => {}); } catch { /* fullscreen is optional */ } }
     if (state.running) return;
     if (state.paused) { state.paused = false; state.running = true; await playMedia(); state.raf = requestAnimationFrame(gameFrame); $('stageOverlay').classList.add('hidden'); return; }
-    initGame(); state.loop = $('loopPractice').checked;
+    state.loop = $('loopPractice').checked; initGame();
     const start = state.sectionStart;
     setMediaTime(start); await playMedia();
     state.running = true; state.paused = false; $('stageOverlay').classList.add('hidden'); state.lastGhostAt = 0;
@@ -386,10 +438,10 @@
   }
   function pauseGame() {
     if (!state.running) return;
-    state.running = false; state.paused = true; cancelAnimationFrame(state.raf); pauseMedia();
+    state.running = false; state.paused = true; cancelAnimationFrame(state.raf); pauseMedia(); state.pointerLanes.clear(); state.heldKeys.clear();
     $('overlayTitle').textContent = 'PAUSED'; $('overlayText').textContent = '続きから再開できます。'; $('startGame').textContent = '▶ RESUME'; $('stageOverlay').classList.remove('hidden');
   }
-  function restartGame() { if (!state.ready) return; state.running = false; state.paused = false; cancelAnimationFrame(state.raf); pauseMedia(); initGame(); setMediaTime(state.sectionStart); $('overlayTitle').textContent = 'READY TO PLAY?'; $('overlayText').textContent = '準備ができたらスタート！'; $('startGame').textContent = '▶ START'; $('stageOverlay').classList.remove('hidden'); drawGame(); }
+  function restartGame() { if (!state.ready) return; state.running = false; state.paused = false; cancelAnimationFrame(state.raf); pauseMedia(); state.loop = $('loopPractice').checked; initGame(); setMediaTime(state.sectionStart); $('overlayTitle').textContent = 'READY TO PLAY?'; $('overlayText').textContent = '準備ができたらスタート！'; $('startGame').textContent = '▶ START'; $('stageOverlay').classList.remove('hidden'); drawGame(); }
   function renderNoteList() {
     $('editorCount').textContent = `${state.chart.length} NOTES`;
     if (!state.chart.length) { $('noteList').innerHTML = '<div class="empty-list">譜面を生成するとノーツが表示されます。</div>'; return; }
@@ -467,9 +519,10 @@
     $('difficulty').addEventListener('change', () => { state.difficulty = $('difficulty').value; });
     $('laneCount').addEventListener('change', () => { state.laneCount = Number($('laneCount').value); state.chart.forEach(n => n.lane = n.lane % state.laneCount); updateLaneControls(); updateTrackInfo(); renderNoteList(); });
     $('bpm').addEventListener('change', () => state.bpm = Number($('bpm').value) || 120);
-    $('offset').addEventListener('change', () => state.offset = Number($('offset').value) || 0);
+    $('offset').addEventListener('change', () => { state.offset = Number($('offset').value) || 0; });
+    $('syncOffset').addEventListener('change', () => { state.syncOffset = Math.max(-0.25, Math.min(0.25, (Number($('syncOffset').value) || 0) / 1000)); $('syncOffset').value = String(Math.round(state.syncOffset * 1000)); savePrefs(); });
     $('noteSpeed').addEventListener('input', () => { $('speedValue').textContent = `${Number($('noteSpeed').value).toFixed(1)}x`; });
-    $('playbackSpeed').addEventListener('change', () => { const m = activeMedia(); if (m) m.playbackRate = Number($('playbackSpeed').value); if (state.mediaType === 'youtube' && state.yt && state.yt.setPlaybackRate) state.yt.setPlaybackRate(Number($('playbackSpeed').value)); });
+    $('playbackSpeed').addEventListener('change', () => { const m = activeMedia(); if (m) m.playbackRate = Number($('playbackSpeed').value); if (state.mediaType === 'youtube' && state.yt && state.yt.setPlaybackRate) { state.ytClock.rate = Number($('playbackSpeed').value); state.yt.setPlaybackRate(Number($('playbackSpeed').value)); } });
     $('addNote').addEventListener('click', () => addNote()); $('addAtPlayhead').addEventListener('click', () => { $('editTime').value = currentTime().toFixed(2); addNote(); });
     $('noteList').addEventListener('click', e => { const b = e.target.closest('[data-delete]'); if (!b) return; state.chart.splice(Number(b.dataset.delete), 1); state.ready = state.chart.length > 0; updateTrackInfo(); renderNoteList(); drawEditor(); });
     $('exportChart').addEventListener('click', exportChart); $('importChartBtn').addEventListener('click', () => $('importChartFile').click());
@@ -479,9 +532,15 @@
     $('saveName').addEventListener('click', () => { setName($('playerName').value); toast('プレイヤー名を保存しました'); });
     $('themeSelect').addEventListener('change', () => setTheme($('themeSelect').value));
     $('refreshRanking').addEventListener('click', syncOnline);
-    $('touchControls').addEventListener('pointerdown', e => { const b = e.target.closest('[data-lane]'); if (!b) return; e.preventDefault(); const lane = Number(b.dataset.lane); keyDown(KEYS[lane]); });
-    $('touchControls').addEventListener('pointerup', e => { const b = e.target.closest('[data-lane]'); if (!b) return; keyUp(KEYS[Number(b.dataset.lane)]); });
-    $('touchControls').addEventListener('pointercancel', e => { const b = e.target.closest('[data-lane]'); if (b) keyUp(KEYS[Number(b.dataset.lane)]); });
+    canvas.addEventListener('pointerdown', stagePointerDown, { passive: false });
+    canvas.addEventListener('pointerup', stagePointerUp);
+    canvas.addEventListener('pointercancel', stagePointerUp);
+    canvas.addEventListener('lostpointercapture', stagePointerUp);
+    $('fullscreenGame').addEventListener('click', async () => {
+      try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('gamePanel').requestFullscreen(); }
+      catch { toast('全画面表示に対応していないブラウザです'); }
+    });
+    document.addEventListener('fullscreenchange', () => { $('fullscreenGame').textContent = document.fullscreenElement ? '⤢ 全画面解除' : '⛶ 全画面'; requestAnimationFrame(fitCanvas); });
     document.addEventListener('keydown', e => { if (e.target.matches('input,select,textarea')) return; if (e.key === 'Escape') { pauseGame(); return; } if (e.key.toLowerCase() === 'p') { state.running ? pauseGame() : (state.paused ? startGame() : null); return; } keyDown(e.key); });
     document.addEventListener('keyup', e => keyUp(e.key));
     $('helpBtn').addEventListener('click', () => $('helpDialog').showModal()); $('footerHelp').addEventListener('click', () => $('helpDialog').showModal());
@@ -489,6 +548,8 @@
     window.addEventListener('resize', fitCanvas);
     const audioEnd = () => { if (state.running && !state.loop) finishGame(); };
     $('audioPlayer').addEventListener('ended', audioEnd); $('videoPlayer').addEventListener('ended', audioEnd);
+    ['loadedmetadata','durationchange'].forEach(ev => $('videoPlayer').addEventListener(ev, () => { if (Number.isFinite($('videoPlayer').duration) && $('videoPlayer').duration > 0) { $('practiceEnd').value = $('videoPlayer').duration.toFixed(1); state.sectionEnd = $('videoPlayer').duration; } }));
+    ['loadedmetadata','durationchange'].forEach(ev => $('audioPlayer').addEventListener(ev, () => { if (Number.isFinite($('audioPlayer').duration) && $('audioPlayer').duration > 0) { $('practiceEnd').value = $('audioPlayer').duration.toFixed(1); state.sectionEnd = $('audioPlayer').duration; } }));
   }
   function init() {
     readPrefs(); if (!$('playerName').value) $('playerName').value = state.name; bindEvents(); connectOnline(); updateLaneControls(); fitCanvas(); renderRecords();
