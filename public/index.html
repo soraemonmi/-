@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0c1020">
+  <title>BEAT DROP — Your Music, Your Stage</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/socket.io/socket.io.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="BEAT DROP home"><span class="brand-mark">B</span><span>BEAT<span class="brand-accent">DROP</span></span></a>
+      <div class="top-meta"><span class="live-dot"></span><span id="connectionLabel">オンライン接続中…</span><button class="icon-btn" id="helpBtn" aria-label="ヘルプ">?</button></div>
+    </header>
+
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <div class="eyebrow">YOUR MUSIC. YOUR STAGE.</div>
+        <h1>好きな曲で、<span>音ゲー。</span></h1>
+        <p>曲を追加して譜面をつくろう。プレイも、編集も、ライバルとのゴースト対戦も。</p>
+        <div class="hero-tags"><span>♪ 4–7 LANES</span><span>✦ AUTO CHART</span><span>↗ ONLINE GHOST</span></div>
+      </div>
+      <div class="hero-art" aria-hidden="true"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="orb orb-c"></div><div class="hero-note note-a">♪</div><div class="hero-note note-b">✦</div><div class="hero-note note-c">♫</div><div class="hero-equalizer"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    </section>
+
+    <nav class="main-nav" aria-label="メインメニュー">
+      <button class="nav-btn active" data-view="play"><span>▶</span> プレイ</button>
+      <button class="nav-btn" data-view="editor"><span>✎</span> 譜面エディター</button>
+      <button class="nav-btn" data-view="records"><span>★</span> 記録</button>
+      <button class="nav-btn" data-view="online"><span>◎</span> オンライン</button>
+    </nav>
+
+    <main>
+      <section class="view active" id="view-play">
+        <div class="section-heading"><div><div class="eyebrow">01 / MUSIC SELECT</div><h2>曲を追加</h2></div><span class="section-hint">音源はこの端末内で処理されます</span></div>
+        <div class="select-grid">
+          <article class="panel source-panel">
+            <div class="source-tabs"><button class="source-tab active" data-source="file">音源ファイル</button><button class="source-tab" data-source="youtube">YouTube</button></div>
+            <div id="fileSource" class="source-content">
+              <label class="upload-zone" for="musicFile"><span class="upload-icon">♫</span><strong>MP3 / MP4 を追加</strong><span>タップしてファイルを選ぶ</span><small>対応形式は端末ブラウザに依存します</small></label>
+              <input class="visually-hidden" id="musicFile" type="file" accept="audio/*,video/mp4,.mp3,.mp4">
+              <div class="file-status" id="fileStatus">まだ曲が選択されていません</div>
+              <audio id="audioPlayer" controls preload="metadata" hidden></audio>
+              <video id="videoPlayer" controls playsinline preload="metadata" hidden></video>
+            </div>
+            <div id="youtubeSource" class="source-content" hidden>
+              <label class="field-label" for="youtubeUrl">YouTube URL</label>
+              <div class="inline-field"><input id="youtubeUrl" class="field" placeholder="https://www.youtube.com/watch?v=…"><button class="btn primary" id="loadYoutube">読み込む</button></div>
+              <div class="yt-note">公式プレーヤーで再生します。YouTubeの音声解析は行わないため、BPMと開始位置を設定して譜面を生成します。</div>
+              <div id="youtubeHost" class="youtube-host"><div class="yt-placeholder">YouTube PLAYER</div></div>
+            </div>
+            <div class="track-info"><div class="track-cover" id="trackCover">♫</div><div class="track-copy"><strong id="trackTitle">曲が選択されていません</strong><span id="trackMeta">MP3 / MP4 または YouTube を追加</span></div><span id="chartBadge" class="badge">NO CHART</span></div>
+          </article>
+
+          <article class="panel settings-panel">
+            <div class="panel-title"><div><span class="eyebrow">GAME SETUP</span><h3>プレイ設定</h3></div><span class="setting-spark">✦</span></div>
+            <div class="form-grid">
+              <div class="field-wrap"><label for="difficulty">難易度</label><select id="difficulty" class="field"><option value="easy">EASY</option><option value="normal" selected>NORMAL</option><option value="hard">HARD</option><option value="expert">EXPERT</option><option value="master">MASTER</option></select></div>
+              <div class="field-wrap"><label for="laneCount">レーン数</label><select id="laneCount" class="field"><option>4</option><option selected>5</option><option>6</option><option>7</option></select></div>
+              <div class="field-wrap"><label for="bpm">BPM / テンポ</label><input id="bpm" class="field" type="number" min="40" max="260" value="120"></div>
+              <div class="field-wrap"><label for="offset">開始オフセット（秒）</label><input id="offset" class="field" type="number" min="-5" max="10" step="0.05" value="0.35"></div>
+            </div>
+            <div class="settings-bottom"><div class="setting-check"><input type="checkbox" id="autoAnalyze" checked><label for="autoAnalyze">音源を自動解析して譜面生成</label></div><div class="inline-field"><label for="noteSpeed">ノーツ速度</label><input type="range" id="noteSpeed" min="1" max="4" value="2"><b id="speedValue">2.0x</b></div></div>
+            <div class="button-row"><button class="btn primary grow" id="generateChart">✦ 譜面を生成</button><button class="btn secondary" id="openEditor">譜面を編集</button></div>
+            <div class="micro-copy" id="generationMessage">音源ファイルは自動解析、YouTubeはBPMをもとに生成します。</div>
+          </article>
+        </div>
+
+        <section class="panel game-panel">
+          <div class="game-topline"><div><span class="eyebrow">02 / LIVE STAGE</span><h3>LIVE PLAY</h3><label class="theme-pick">SKIN <select id="themeSelect" class="mini-field"><option value="cyan">AQUA</option><option value="pink">PINK</option><option value="sunset">SUNSET</option><option value="mint">MINT</option></select></label></div><div class="game-stats"><div><small>SCORE</small><b id="scoreValue">0000000</b></div><div><small>COMBO</small><b id="comboValue">0</b></div><div><small>ACCURACY</small><b id="accuracyValue">100.00%</b></div></div></div>
+          <div class="stage-wrap" id="stageWrap">
+            <div class="stage-side-label">BEAT DROP <span>LIVE</span></div>
+            <canvas id="gameCanvas" aria-label="音ゲーのプレイ画面"></canvas>
+            <div class="stage-overlay" id="stageOverlay"><div class="overlay-orbit">✦</div><strong id="overlayTitle">READY TO PLAY?</strong><p id="overlayText">曲と譜面を準備してスタート！</p><button class="btn primary start-button" id="startGame">▶ START</button></div>
+            <div class="judgement" id="judgement">PERFECT</div>
+          </div>
+          <div class="hit-guide" id="hitGuide"></div>
+          <div class="game-controls"><button class="btn secondary" id="pauseGame">Ⅱ PAUSE</button><button class="btn secondary" id="restartGame">↻ RESTART</button><div class="control-spacer"></div><label class="practice-loop"><input type="checkbox" id="loopPractice"> 区間ループ</label></div>
+          <div class="practice-tools"><div class="practice-label">PRACTICE</div><label>開始 <input type="number" id="practiceStart" class="mini-field" value="0" min="0" step="0.5"> 秒</label><label>終了 <input type="number" id="practiceEnd" class="mini-field" value="0" min="0" step="0.5"> 秒</label><label>速度 <select id="playbackSpeed" class="mini-field"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="0.9">0.9x</option><option value="1" selected>1.0x</option><option value="1.1">1.1x</option></select></label></div>
+          <div class="touch-controls" id="touchControls" aria-label="タッチ操作"></div>
+          <div class="key-hint">KEYBOARD <span id="keyHint">D · F · J · K · L</span><span class="key-sub">スマホは下のボタンで操作</span></div>
+        </section>
+      </section>
+
+      <section class="view" id="view-editor">
+        <div class="section-heading"><div><div class="eyebrow">03 / CUSTOM CHART</div><h2>譜面エディター</h2></div><span class="section-hint">自分だけの譜面を作ろう</span></div>
+        <div class="editor-grid">
+          <article class="panel editor-panel">
+            <div class="panel-title"><div><span class="eyebrow">TIMELINE</span><h3 id="editorSongTitle">選択中の曲</h3></div><span class="badge" id="editorCount">0 NOTES</span></div>
+            <div class="editor-preview"><canvas id="editorCanvas" height="150"></canvas></div>
+            <div class="editor-fields"><div class="field-wrap"><label for="editTime">時間（秒）</label><input class="field" id="editTime" type="number" value="1.0" min="0" step="0.05"></div><div class="field-wrap"><label for="editLane">レーン</label><select class="field" id="editLane"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div><div class="field-wrap"><label for="editType">ノーツ</label><select class="field" id="editType"><option value="tap">TAP</option><option value="hold">HOLD</option><option value="flick">FLICK</option></select></div><div class="field-wrap"><label for="editDuration">HOLD秒数</label><input class="field" id="editDuration" type="number" value="0.8" min="0.2" max="5" step="0.1"></div></div>
+            <div class="button-row"><button class="btn primary" id="addNote">＋ ノーツ追加</button><button class="btn secondary" id="addAtPlayhead">▶ 現在位置に追加</button></div>
+            <div class="editor-list-head"><b>ノーツ一覧</b><span>時間順</span></div><div id="noteList" class="note-list"><div class="empty-list">譜面を生成するとノーツが表示されます。</div></div>
+            <div class="button-row editor-actions"><button class="btn secondary" id="exportChart">↓ JSON書き出し</button><button class="btn secondary" id="importChartBtn">↑ JSON読み込み</button><input class="visually-hidden" type="file" id="importChartFile" accept=".json,application/json"><button class="btn danger" id="clearChart">全削除</button></div>
+          </article>
+          <aside class="panel editor-help"><span class="eyebrow">EDITOR TIPS</span><h3>譜面をカスタマイズ</h3><p>時間・レーン・ノーツの種類を選んで追加。ノーツ一覧から削除もできます。</p><div class="note-legend"><div><i class="legend-tap"></i><span><b>TAP</b><small>タイミングよくタップ</small></span></div><div><i class="legend-hold"></i><span><b>HOLD</b><small>長押しでキープ</small></span></div><div><i class="legend-flick"></i><span><b>FLICK</b><small>タイミングよく入力</small></span></div></div><div class="tip-box">譜面JSONは友達と共有できます。同じ曲・同じ譜面条件で遊んでみよう！</div></aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-records">
+        <div class="section-heading"><div><div class="eyebrow">04 / PERSONAL BEST</div><h2>プレイ記録</h2></div><button class="btn secondary" id="clearRecords">記録を消去</button></div>
+        <div class="record-summary" id="recordSummary"><div><small>PLAY COUNT</small><b id="playCount">0</b></div><div><small>BEST SCORE</small><b id="bestScore">0</b></div><div><small>AVG. ACCURACY</small><b id="avgAccuracy">—</b></div></div>
+        <div class="panel"><div class="panel-title"><div><span class="eyebrow">LOCAL HISTORY</span><h3>最近のプレイ</h3></div><span class="badge">THIS DEVICE</span></div><div id="recordList" class="record-list"><div class="empty-list">まだプレイ記録がありません。</div></div></div>
+      </section>
+
+      <section class="view" id="view-online">
+        <div class="section-heading"><div><div class="eyebrow">05 / CONNECT & COMPETE</div><h2>オンライン</h2></div><span class="connection-pill" id="onlineStatus">● 接続確認中</span></div>
+        <div class="online-grid">
+          <article class="panel online-panel"><span class="eyebrow">PLAYER PROFILE</span><h3>プレイヤー名</h3><div class="inline-field"><input class="field" id="playerName" maxlength="20" placeholder="プレイヤー名"><button class="btn primary" id="saveName">保存</button></div><p class="muted small">アカウント登録なしで参加できます。オンライン順位はプレイヤー名で表示されます。</p><div class="ghost-card"><div class="ghost-icon">♢</div><div><b>GHOST RACE</b><p>同じ曲・同じ譜面条件でプレイしている人のスコアと進行状況を表示。</p></div></div><div class="online-notice">オンライン順位はサーバーのメモリに保存されます。サーバー再起動時にリセットされる場合があります。個人記録はこの端末に残ります。</div></article>
+          <article class="panel ranking-panel"><div class="panel-title"><div><span class="eyebrow">LIVE RANKING</span><h3>同じ譜面のランキング</h3></div><button class="btn secondary small-btn" id="refreshRanking">更新</button></div><div class="ranking-track" id="rankingTrack">曲を選ぶとランキングに参加できます。</div><div id="rankingList" class="ranking-list"><div class="empty-list">まだランキングがありません。</div></div><div class="ghost-title">NOW PLAYING</div><div id="ghostList" class="ghost-list"><div class="empty-list">同じ譜面でプレイしている人はいません。</div></div></article>
+        </div>
+      </section>
+    </main>
+
+    <footer><span class="brand-mini">BEAT<span>DROP</span></span><span>Make your own rhythm.</span><button id="footerHelp">使い方</button></footer>
+  </div>
+
+  <dialog id="helpDialog"><div class="dialog-head"><h2>BEAT DROP の使い方</h2><button class="icon-btn" id="closeHelp">×</button></div><ol><li>MP3 / MP4 またはYouTubeリンクを読み込みます。</li><li>難易度・レーン数・BPMを設定して「譜面を生成」。音源ファイルでは自動解析を試みます。</li><li>STARTを押してプレイ。PCはD・F・J・K・L・;・A、スマホはレーンボタンで操作。</li><li>譜面エディターでノーツを追加・削除し、JSONで保存や共有ができます。</li><li>オンラインで名前を設定すると、同じ譜面のランキング・ゴースト対戦に参加できます。</li></ol><p class="dialog-note">YouTubeは公式埋め込みプレーヤーを使用します。YouTubeの音声は自動解析できないため、BPMを設定してください。音源ファイルは端末から外部サーバーへ送信されません。</p><button class="btn primary" id="gotIt">OK</button></dialog>
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>
